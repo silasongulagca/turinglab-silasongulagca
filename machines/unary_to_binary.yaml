@@ -1,0 +1,37 @@
+name: "unary_to_binary"
+description: "Unary sayiyi binary gösterimine cevirir. Örnek: 111 -> 11"
+states: [q0, q_find_end, q_add_one, q_carry, q_back, q_cleanup, q_accept]
+input_alphabet: ["1"]
+tape_alphabet: ["1", "0", "B", "X", "#"]
+blank: "B"
+start_state: q0
+accept_states: [q_accept]
+reject_states: []
+transitions:
+  # İlk adim: Unary dizgisinin sonuna gidip binary alan ayiraci '#' koyalim
+  - {state: q0, read: "1", next: q0, write: "1", move: R}
+  - {state: q0, read: "B", next: q_back, write: "#", move: L}
+
+  # Unary alanindan bir adet '1' secelim ve 'X' ile isaretleyelim
+  - {state: q_back, read: "1", next: q_find_end, write: "X", move: R}
+  - {state: q_back, read: "X", next: q_back, write: "X", move: L}
+  - {state: q_back, read: "B", next: q_cleanup, write: "B", move: R} # Islem bitti, temizlige gec
+
+  # Binary alanina dogru ilerle
+  - {state: q_find_end, read: "1", next: q_find_end, write: "1", move: R}
+  - {state: q_find_end, read: "X", next: q_find_end, write: "X", move: R}
+  - {state: q_find_end, read: "#", next: q_add_one, write: "#", move: R}
+
+  # Binary sayinin sonuna git
+  - {state: q_add_one, read: "0", next: q_add_one, write: "0", move: R}
+  - {state: q_add_one, read: "1", next: q_add_one, write: "1", move: R}
+  - {state: q_add_one, read: "B", next: q_carry, write: "1", move: L} # Bosluga 1 yaz ve geri don
+
+  # Elde (Carry) kontrolü ve sola dogru tasiyip ekleme simulasyonu
+  - {state: q_carry, read: "1", next: q_carry, write: "0", move: L}
+  - {state: q_carry, read: "#", next: q_back, write: "#", move: L}
+  - {state: q_carry, read: "0", next: q_back, write: "1", move: L}
+
+  # Temizlik asamasi: Ekstra sembolleri sil ve sadece binary degeri birak
+  - {state: q_cleanup, read: "X", next: q_cleanup, write: "B", move: R}
+  - {state: q_cleanup, read: "#", next: q_accept, write: "B", move: R}

@@ -1,0 +1,36 @@
+name: "string_copy"
+description: "Dizgiyi kopyalar. Örnek: abba -> abba#abba"
+states: [q0, q_copy_a, q_copy_b, q_move_end, q_back, q_restore, q_accept]
+input_alphabet: ["a", "b"]
+tape_alphabet: ["a", "b", "#", "A", "B'", "B"]
+blank: "B"
+start_state: q0
+accept_states: [q_accept]
+reject_states: []
+transitions:
+  # Ilk karakteri oku, isaretle ve ilgili kopyalama durumuna gec
+  - {state: q0, read: "a", next: q_copy_a, write: "A", move: R}
+  - {state: q0, read: "b", next: q_copy_b, write: "B'", move: R}
+  - {state: q0, read: "#", next: q_restore, write: "#", move: L}
+
+  # Saga dogru son hizada bosluga yazmak icin ilerle
+  - {state: q_copy_a, read: "a", next: q_copy_a, write: "a", move: R}
+  - {state: q_copy_a, read: "b", next: q_copy_a, write: "b", move: R}
+  - {state: q_copy_a, read: "#", next: q_move_end, write: "#", move: R}
+  - {state: q_copy_a, read: "B", next: q_move_end, write: "#", move: R} # Ayirac yoksa koy
+
+  - {state: q_move_end, read: "a", next: q_move_end, write: "a", move: R}
+  - {state: q_move_end, read: "b", next: q_move_end, write: "b", move: R}
+  - {state: q_move_end, read: "B", next: q_back, write: "a", move: L} # Kopyayi ekle
+
+  # Sol tarafa, isaretlenmis buyuk harfin yanina geri don
+  - {state: q_back, read: "a", next: q_back, write: "a", move: L}
+  - {state: q_back, read: "b", next: q_back, write: "b", move: L}
+  - {state: q_back, read: "#", next: q_back, write: "#", move: L}
+  - {state: q_back, read: "A", next: q0, write: "A", move: R}
+  - {state: q_back, read: "B'", next: q0, write: "B'", move: R}
+
+  # Büyük harf isaretlerini eski hallerine (a, b) restore et
+  - {state: q_restore, read: "A", next: q_restore, write: "a", move: L}
+  - {state: q_restore, read: "B'", next: q_restore, write: "b", move: L}
+  - {state: q_restore, read: "B", next: q_accept, write: "B", move: R}

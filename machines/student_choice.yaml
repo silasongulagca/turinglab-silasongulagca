@@ -1,0 +1,25 @@
+name: "parentheses_balance"
+description: "Parantez denge kontrolü. Örnek: (()()) kabul, (() ret"
+states: [q0, q_find_close, q_back, q_check_clean, q_accept, q_reject]
+input_alphabet: ["(", ")"]
+tape_alphabet: ["(", ")", "X", "B"]
+blank: "B"
+start_state: q0
+accept_states: [q_accept]
+reject_states: [q_reject]
+transitions:
+  # Ilk kapama parantezini ')' aramaya basla
+  - {state: q0, read: "(", next: q0, write: "(", move: R}
+  - {state: q0, read: "X", next: q0, write: "X", move: R}
+  - {state: q0, read: ")", next: q_back, write: "X", move: L} # Bulundu! Isaretle ve sola don
+  - {state: q0, read: "B", next: q_check_clean, write: "B", move: L}
+
+  # Eslesen acma parantezini '(' bulmak icin sola git
+  - {state: q_back, read: "X", next: q_back, write: "X", move: L}
+  - {state: q_back, read: "(", next: q0, write: "X", move: R} # Eslesme tmm, saga devam
+  - {state: q_back, read: "B", next: q_reject, write: "B", move: R} # Acma parantezi yoksa dengesizdir
+
+  # Sadece temizlenmis 'X' sembolleri mi kaldi kontrol et
+  - {state: q_check_clean, read: "X", next: q_check_clean, write: "X", move: L}
+  - {state: q_check_clean, read: "(", next: q_reject, write: "(", move: R}
+  - {state: q_check_clean, read: "B", next: q_accept, write: "B", move: R}

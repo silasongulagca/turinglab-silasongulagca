@@ -1,0 +1,28 @@
+name: "binary_compare"
+description: "Sayı1 > Sayı2 ise kabul eder. Format: 1011#1100"
+states: [q0, q_match_zero, q_match_one, q_scan_s2, q_check_bit, q_accept, q_reject]
+input_alphabet: ["0", "1", "#"]
+tape_alphabet: ["0", "1", "#", "X", "Y", "B"]
+blank: "B"
+start_state: q0
+accept_states: [q_accept]
+reject_states: [q_reject]
+transitions:
+  # Sayi 1'in ilk aktif bitini oku ve isaretle
+  - {state: q0, read: "0", next: q_match_zero, write: "X", move: R}
+  - {state: q0, read: "1", next: q_match_one, write: "X", move: R}
+  - {state: q0, read: "#", next: q_reject, write: "#", move: R} # Sayi 1 bittiyse buyuk degildir
+
+  # Ayiraca kadar saga ilerle
+  - {state: q_match_zero, read: "0", next: q_match_zero, write: "0", move: R}
+  - {state: q_match_zero, read: "1", next: q_match_zero, write: "1", move: R}
+  - {state: q_match_zero, read: "#", next: q_scan_s2, write: "#", move: R}
+
+  - {state: q_match_one, read: "0", next: q_match_one, write: "0", move: R}
+  - {state: q_match_one, read: "1", next: q_match_one, write: "1", move: R}
+  - {state: q_match_one, read: "#", next: q_scan_s2, write: "#", move: R}
+
+  # Sayi 2 alaninda taranmamis (isaretlenmemis) ilk biti bul
+  - {state: q_scan_s2, read: "X", next: q_scan_s2, write: "X", move: R}
+  - {state: q_scan_s2, read: "0", next: q_check_bit, write: "X", move: L}
+  - {state: q_scan_s2, read: "1", next: q_check_bit, write: "X", move: L}
