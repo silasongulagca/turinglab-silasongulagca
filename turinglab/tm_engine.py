@@ -1,332 +1,148 @@
-"""
-tm_engine.py - TuringLab Bölüm 1: Tek Şeritli Turing Makinesi Motoru
-
-Bu modül iki ana sınıf içerir:
-  - Configuration : Bir hesaplama adımının anlık görüntüsü
-  - RunResult     : tm.run() fonksiyonunun döndürdüğü sonuç nesnesi
-  - SingleTapeTM  : Deterministic tek şeritli Turing makinesi
-
-Kullanım:
-    from turinglab import SingleTapeTM, RunResult
-    tm = SingleTapeTM.from_yaml("machines/binary_increment.yaml")
-    result = tm.run("1011", max_steps=1000, verbose=False)
-    print(result.accepted, result.final_tape)
-"""
-
-from __future__ import annotations
-
+# turinglab/tm_engine.py
 import yaml
-from dataclasses import dataclass, field
-from typing import Optional
-
-
-# ---------------------------------------------------------------------------
-# Yardımcı veri sınıfları
-# ---------------------------------------------------------------------------
+from dataclasses import dataclass
+from typing import List, Dict, Set, Any
 
 @dataclass
-class Configuration:
-    """
-    Turing makinesinin bir andaki tam durumunu temsil eder.
-
-    Attributes:
-        state         : O andaki durum adı (örn. 'q0', 'q_back')
-        tape          : Şeridin string görüntüsü (sadece kayıt amaçlı)
-        head_position : Okuma/yazma kafasının şerit üzerindeki konumu (0-tabanlı)
-    """
-
+class TapeConfiguration:
+    """Her adımda şeridin anlık durumunu kaydeden veri sınıfı."""
     state: str
     tape: str
     head_position: int
 
-
 @dataclass
 class RunResult:
-    """
-    SingleTapeTM.run() fonksiyonunun döndürdüğü sonuç nesnesi.
-
-    Attributes:
-        accepted      : Makine girdiyi kabul ettiyse True, aksi halde False
-        reason        : Durma sebebi — 'accept', 'reject', 'no_transition', 'timeout'
-        final_tape    : Makinenin durduğu andaki şerit içeriği
-        steps         : Toplam adım sayısı
-        history       : Her adımın Configuration nesnesi (0. adım başlangıç)
-    """
-
+    """Turing Makinesi çalışması bittiğinde döndürülen sonuç nesnesi."""
     accepted: bool
-    reason: str
+    reason: str  # "accept", "no_transition", "timeout"
     final_tape: str
     steps: int
-    history: list[Configuration] = field(default_factory=list)
+    history: List[TapeConfiguration]
 
+class Tape:
+    """Turing Makinesinin sonsuz şerit mekanizmasını simüle eden sınıf."""
+    def __init__(self, initial_string: str, blank_symbol: str = "B"):
+        self.blank_symbol = blank_symbol
+        # Şeridi mutable (değiştirilebilir) bir liste olarak tutuyoruz (Sıkça yapılan hata uyarısı için)
+        self.tape_list = list(initial_string) if initial_string else [blank_symbol]
+        
+    def read(self, position: int) -> str:
+        """Belirtilen indeksteki sembolü okur. İndeks dışı alanlar blank semboldür."""
+        if position < 0:
+            return self.blank_symbol
+        if position >= len(self.tape_list):
+            return self.blank_symbol
+        return self.tape_list[position]
 
-# ---------------------------------------------------------------------------
-# Ana sınıf: SingleTapeTM
-# ---------------------------------------------------------------------------
+    def write(self, position: int, symbol: str):
+        """Belirtilen indekse sembol yazar, gerekirse şeridi sağa doğru genişletir."""
+        if position < 0:
+            return
+        while position >= len(self.tape_list):
+            self.tape_list.append(self.blank_symbol)
+        self.tape_list[position] = symbol
+
+    def get_string(self) -> str:
+        """Şeridin anlık string halini üretir."""
+        return "".join(self.tape_list)
+
 
 class SingleTapeTM:
-    """
-    Deterministic tek şeritli Turing makinesini çalıştıran motor.
+    """Deterministic Single-Tape Turing Machine Motoru."""
+    def __init__(self, config: Dict[str, Any]):
+        self.name: str = config.get("name", "Unnamed_TM")
+        self.states: Set[str] = set(config.get("states", []))
+        self.input_alphabet: Set[str] = set(config.get("input_alphabet", []))
+        self.tape_alphabet: Set[str] = set(config.get("tape_alphabet", []))
+        self.blank: str = config.get("blank", "B")
+        self.start_state: str = config.get("start_state", "")
+        self.accept_states: Set[str] = set(config.get("accept_states", []))
+        self.reject_states: Set[str] = set(config.get("reject_states", []))
+        
+        self.transitions: Dict[tuple, dict] = {}
+        self._parse_transitions(config.get("transitions", []))
 
-    YAML dosyasından yüklenir; run() ile çalıştırılır.
-
-    Attributes:
-        name          : Makine adı (YAML'daki 'name' alanı)
-        description   : Kısa açıklama
-        states        : Tüm durumların listesi
-        blank         : Boş sembol (varsayılan: 'B')
-        start_state   : Başlangıç durumu
-        accept_states : Kabul durumları kümesi
-        reject_states : Ret durumları kümesi
-        transitions   : {(durum, okunan_sembol): (yazılacak, hareket, sonraki_durum)}
-    """
-
-    def __init__(
-        self,
-        name: str,
-        description: str,
-        states: list[str],
-        blank: str,
-        start_state: str,
-        accept_states: set[str],
-        reject_states: set[str],
-        transitions: dict[tuple[str, str], tuple[str, str, str]],
-    ) -> None:
-        """SingleTapeTM nesnesini başlatır. Doğrudan çağırmak yerine from_yaml kullanın."""
-        self.name = name
-        self.description = description
-        self.states = states
-        self.blank = blank
-        self.start_state = start_state
-        self.accept_states = accept_states
-        self.reject_states = reject_states
-        self.transitions = transitions
-
-    # ------------------------------------------------------------------
-    # YAML'dan yükleme
-    # ------------------------------------------------------------------
+    def _parse_transitions(self, transition_list: List[Dict[str, Any]]):
+        for t in transition_list:
+            state = t.get("state")
+            read = t.get("read")
+            self.transitions[(state, read)] = {
+                "next": t.get("next"),
+                "write": t.get("write"),
+                "move": t.get("move")
+            }
 
     @classmethod
-    def from_yaml(cls, path: str) -> "SingleTapeTM":
-        """
-        YAML dosyasından bir SingleTapeTM nesnesi oluşturur.
-
-        Args:
-            path: YAML dosyasının yolu (örn. 'machines/binary_increment.yaml')
-
-        Returns:
-            Yüklenmiş SingleTapeTM nesnesi
-
-        Raises:
-            FileNotFoundError: Dosya bulunamazsa
-            ValueError: YAML formatı geçersizse veya zorunlu alan eksikse
-        """
+    def from_yaml(cls, filepath: str) -> "SingleTapeTM":
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(filepath, "r", encoding="utf-8") as f:
                 data = yaml.safe_load(f)
-        except FileNotFoundError:
-            raise FileNotFoundError(f"YAML dosyası bulunamadı: {path}")
-        except yaml.YAMLError as e:
-            raise ValueError(f"YAML parse hatası ({path}): {e}")
+            if not data or not isinstance(data, dict):
+                raise ValueError("YAML formatı geçersiz veya boş.")
+            return cls(data)
+        except Exception as e:
+            raise ValueError(f"YAML Okuma Hatası: {str(e)}")
 
-        # Zorunlu alanları kontrol et
-        zorunlu_alanlar = [
-            "states", "input_alphabet", "tape_alphabet",
-            "blank", "start_state", "accept_states", "transitions"
-        ]
-        for alan in zorunlu_alanlar:
-            if alan not in data:
-                raise ValueError(
-                    f"YAML dosyasında zorunlu alan eksik: '{alan}' — dosya: {path}"
-                )
+    def run(self, input_string: str, max_steps: int = 1000, verbose: bool = False) -> RunResult:
+        """Girdi dizgisini verilen maksimum adım sınırı ile TM üzerinde çalıştırır."""
+        tape = Tape(input_string, self.blank)
+        current_state = self.start_state
+        head_position = 0
+        steps = 0
+        history: List[TapeConfiguration] = []
 
-        # Geçiş tablosunu sözlük yapısına dönüştür
-        # Anahtar: (mevcut_durum, okunan_sembol)
-        # Değer  : (yazılacak_sembol, hareket_yönü, sonraki_durum)
-        gecisler: dict[tuple[str, str], tuple[str, str, str]] = {}
-        for t in data["transitions"]:
-            for gerekli in ["state", "read", "write", "move", "next"]:
-                if gerekli not in t:
-                    raise ValueError(
-                        f"Geçiş kuralında eksik alan: '{gerekli}' — kural: {t}"
-                    )
-            anahtar = (str(t["state"]), str(t["read"]))
-            if anahtar in gecisler:
-                raise ValueError(
-                    f"Aynı (durum, sembol) için iki geçiş kuralı var: {anahtar}"
-                )
-            gecisler[anahtar] = (str(t["write"]), str(t["move"]), str(t["next"]))
+        history.append(TapeConfiguration(
+            state=current_state,
+            tape=tape.get_string(),
+            head_position=head_position
+        ))
 
-        return cls(
-            name=str(data.get("name", "isimsiz")),
-            description=str(data.get("description", "")),
-            states=list(data["states"]),
-            blank=str(data["blank"]),
-            start_state=str(data["start_state"]),
-            accept_states=set(str(s) for s in data["accept_states"]),
-            reject_states=set(str(s) for s in data.get("reject_states", [])),
-            transitions=gecisler,
-        )
+        while steps < max_steps:
+            # Kabul veya ret durumuna adimin en basinda ulasildi mi kontrol et
+            if current_state in self.accept_states:
+                if verbose:
+                    print(f"Adım {steps} | Durum: {current_state} | Şerit: {self._format_verbose(tape, head_position)} | KABUL")
+                return RunResult(True, "accept", tape.get_string().strip(self.blank), steps, history)
+            
+            if current_state in self.reject_states:
+                return RunResult(False, "reject", tape.get_string().strip(self.blank), steps, history)
 
-    # ------------------------------------------------------------------
-    # Çalıştırma motoru
-    # ------------------------------------------------------------------
+            current_char = tape.read(head_position)
+            key = (current_state, current_char)
 
-    def run(
-        self,
-        input_string: str,
-        max_steps: int = 1000,
-        verbose: bool = False,
-    ) -> RunResult:
-        """
-        Turing makinesini verilen girdi üzerinde çalıştırır.
+            if key not in self.transitions:
+                return RunResult(False, "no_transition", tape.get_string().strip(self.blank), steps, history)
 
-        Args:
-            input_string : Başlangıç şeridine yazılacak girdi dizgisi
-            max_steps    : İzin verilen maksimum adım sayısı (sonsuz döngü koruması)
-            verbose      : True ise her adım terminale yazdırılır
+            transition = self.transitions[key]
+            
+            if verbose:
+                print(f"Adım {steps} | Durum: {current_state} | Şerit: {self._format_verbose(tape, head_position)} | Hareket: {transition['move']}")
 
-        Returns:
-            RunResult nesnesi (accepted, reason, final_tape, steps, history)
-        """
+            tape.write(head_position, transition["write"])
+            
+            current_state = transition["next"]
+            move = transition["move"]
 
-        # --- Şeridi hazırla ---
-        # Şeridi list[str] olarak tutuyoruz. String immutable olduğu için
-        # her yazma işlemi yeni string yaratır — bu hem yavaş hem buggy olur.
-        # list kullanınca tape[head] = 'X' gibi yerinde değişiklik yapabiliyoruz.
-        if input_string:
-            serit: list[str] = list(input_string)
-        else:
-            serit = [self.blank]  # Boş girdi: en az bir blank hücre
+            if move == "R":
+                head_position += 1
+            elif move == "L":
+                head_position -= 1
+                if head_position < 0:
+                    head_position = 0 
 
-        kafa = 0                        # Kafanın mevcut konumu (0-tabanlı)
-        mevcut_durum = self.start_state  # Başlangıç durumu
-        tarih: list[Configuration] = [] # Her adımın anlık görüntüsü
+            steps += 1
 
-        # --- Ana döngü ---
-        for adim in range(max_steps + 1):
-
-            # 1. Bu anın görüntüsünü tarih listesine kaydet
-            tarih.append(Configuration(
-                state=mevcut_durum,
-                tape="".join(serit),
-                head_position=kafa,
+            history.append(TapeConfiguration(
+                state=current_state,
+                tape=tape.get_string(),
+                head_position=head_position
             ))
 
-            # 2. Verbose mod: her adımı ekrana bas
-            if verbose:
-                self._verbose_yazdir(adim, mevcut_durum, serit, kafa)
+        return RunResult(False, "timeout", tape.get_string().strip(self.blank), steps, history)
 
-            # 3. Kabul durumuna ulaşıldı mı?
-            if mevcut_durum in self.accept_states:
-                return RunResult(
-                    accepted=True,
-                    reason="accept",
-                    final_tape="".join(serit),
-                    steps=adim,
-                    history=tarih,
-                )
-
-            # 4. Ret durumuna ulaşıldı mı?
-            if mevcut_durum in self.reject_states:
-                return RunResult(
-                    accepted=False,
-                    reason="reject",
-                    final_tape="".join(serit),
-                    steps=adim,
-                    history=tarih,
-                )
-
-            # 5. Geçiş kuralını bul
-            okunan_sembol = serit[kafa]
-            anahtar = (mevcut_durum, okunan_sembol)
-
-            if anahtar not in self.transitions:
-                # Bu (durum, sembol) çifti için kural yok → makine takılır
-                return RunResult(
-                    accepted=False,
-                    reason="no_transition",
-                    final_tape="".join(serit),
-                    steps=adim,
-                    history=tarih,
-                )
-
-            yazilacak, hareket, sonraki_durum = self.transitions[anahtar]
-
-            # 6. Şeride yaz
-            serit[kafa] = yazilacak
-
-            # 7. Kafayı hareket ettir
-            if hareket == "R":
-                kafa += 1
-                if kafa >= len(serit):
-                    # Şeritin sağına taştı: yeni blank hücre ekle
-                    serit.append(self.blank)
-            elif hareket == "L":
-                if kafa == 0:
-                    # Şeritin soluna taştı: başa blank ekle, kafa 0'da kalır
-                    # (Alternatif: hata fırlatmak. Biz genişletmeyi tercih ettik.)
-                    # README'de bu kararı belirtiyoruz.
-                    serit.insert(0, self.blank)
-                    # kafa zaten 0, insert sonrası da 0'da kalmasını istiyoruz
-                    # ama insert(0,...) tüm indeksleri 1 kaydırır, bu yüzden düzeltme:
-                    # kafa 0'da zaten, insert sonrası kafa hâlâ eski pozisyonun sağındaki
-                    # hücreyi gösterir. Düzeltme gerekmez — kafa 0'da kalır.
-                else:
-                    kafa -= 1
-            else:
-                raise ValueError(f"Geçersiz hareket yönü: '{hareket}' (R veya L olmalı)")
-
-            # 8. Durumu güncelle
-            mevcut_durum = sonraki_durum
-
-        # --- Döngüden normal çıkış: max_steps aşıldı ---
-        return RunResult(
-            accepted=False,
-            reason="timeout",
-            final_tape="".join(serit),
-            steps=max_steps,
-            history=tarih,
-        )
-
-    # ------------------------------------------------------------------
-    # Yardımcı metotlar
-    # ------------------------------------------------------------------
-
-    def _verbose_yazdir(
-        self,
-        adim: int,
-        durum: str,
-        serit: list[str],
-        kafa: int,
-    ) -> None:
-        """
-        Verbose modda tek bir adımın çıktısını ödev şartnamesine uygun formatta basar.
-
-        Çıktı formatı:
-            Adım 0 | Durum: q0 | Şerit: [1]011B | Hareket: R
-
-        Args:
-            adim  : Adım numarası
-            durum : Mevcut durum adı
-            serit : Şeridin mevcut içeriği (list)
-            kafa  : Kafanın konumu
-        """
-        # Kafa konumundaki sembolü köşeli parantez içine al
-        gorsel_parcalar = []
-        for i, sembol in enumerate(serit):
-            if i == kafa:
-                gorsel_parcalar.append(f"[{sembol}]")
-            else:
-                gorsel_parcalar.append(sembol)
-        gorsel_serit = "".join(gorsel_parcalar)
-
-        print(f"Adım {adim} | Durum: {durum} | Şerit: {gorsel_serit}")
-
-    def __repr__(self) -> str:
-        """Nesnenin kısa string temsili."""
-        return (
-            f"SingleTapeTM(name='{self.name}', "
-            f"states={len(self.states)}, "
-            f"transitions={len(self.transitions)})"
-        )
+    def _format_verbose(self, tape: Tape, head_pos: int) -> str:
+        tape_str = tape.get_string()
+        if head_pos < len(tape_str):
+            return tape_str[:head_pos] + f"[{tape_str[head_pos]}]" + tape_str[head_pos+1:]
+        else:
+            return tape_str + f"[{self.blank}]"
