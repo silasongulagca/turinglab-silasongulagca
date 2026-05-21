@@ -2,7 +2,7 @@
 Otomata Teorisi ve Biçimsel Diller Final Ödevi
 
 ## 🎥 PROJE SUNUM VİDEOSU
-> 🔗 **[Sunum Videosunu İzlemek İçin Buraya Tıklayın](BURAYA_YOUTUBE_LINKINI_YAPISTIR_SILA)**
+> 🔗 **[Sunum Videosunu İzlemek İçin Buraya Tıklayın](https://youtu.be/1jZ19ALRIWc)**
 > *(Not: Projenin canlı demosu, otomatik testlerin koşturulması ve mimari detaylar video içerisinde sesli olarak analiz edilmiştir.)*
 
 ---
@@ -13,7 +13,7 @@ turinglab-silasongulagca/
 │
 ├── machines/                  # Tasarlanan Turing Makinesi Kuralları (YAML)
 │   ├── binary_compare.yaml
-│   ├── parentheses_balance.yaml
+│   ├── student_choice.yaml
 │   ├── string_copy.yaml
 │   └── unary_to_binary.yaml
 │
